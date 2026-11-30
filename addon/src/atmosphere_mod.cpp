@@ -1274,6 +1274,7 @@ void reload(device *dev)
     g_cloud_plane_light.store(std::clamp(load_tunable('C', 36, 0.0f), 0.0f, 1.0f), std::memory_order_relaxed);
     g_cloud_tops.store(std::clamp(int(load_tunable('C', 37, 2.0f)), 0, 2), std::memory_order_relaxed);
     g_dynamic_live_clouds.store(load_tunable('C', 38, 0.0f) > 0.0f, std::memory_order_relaxed);
+    weather::set_dynamic_clouds(g_dynamic_live_clouds.load(std::memory_order_relaxed));
     struct Job
     {
         uint64_t handle;
@@ -4136,7 +4137,11 @@ bool sync_settings(bool reload_key, void *window, bool now_changed = false)
             else if (c.prefix == 'C' && c.index == 36)  // (the plane-cloud light, Sun-facing cloud sides)
                 g_cloud_plane_light.store(std::clamp(c.value, 0.0f, 1.0f), std::memory_order_relaxed);
             else if (c.prefix == 'C' && c.index == 38)  // (dynamic cloud placement, live weather)
-                g_dynamic_live_clouds.store(c.value > 0.0f, std::memory_order_relaxed);
+            {
+                const bool on = c.value > 0.0f;
+                g_dynamic_live_clouds.store(on, std::memory_order_relaxed);
+                weather::set_dynamic_clouds(on);
+            }
             else
                 continue;
             unsaved.push_back(c);
@@ -4551,6 +4556,7 @@ extern "C" __declspec(dllexport) bool AddonInit(HMODULE addon_module, HMODULE re
     g_cloud_plane_light.store(std::clamp(load_tunable('C', 36, 0.0f), 0.0f, 1.0f), std::memory_order_relaxed);
     g_cloud_tops.store(std::clamp(int(load_tunable('C', 37, 2.0f)), 0, 2), std::memory_order_relaxed);
     g_dynamic_live_clouds.store(load_tunable('C', 38, 0.0f) > 0.0f, std::memory_order_relaxed);
+    weather::set_dynamic_clouds(g_dynamic_live_clouds.load(std::memory_order_relaxed));
     g_effective_tunables = g_tunables;
     g_radar_tunables = load_tunables('R');
     g_cloud_tunables = load_tunables<kCloudTunableCount>('C');

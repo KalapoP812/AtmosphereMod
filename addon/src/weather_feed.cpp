@@ -1025,6 +1025,12 @@ void set_haze_field(bool on)
                : "haze field off (T15 = 0): the haze from the nearest METAR only");
 }
 
+void set_dynamic_clouds(bool on)
+{
+    const std::lock_guard lock(g_mutex);
+    g_stations.set_fixed_1000ft(on, now_s());
+}
+
 void set_haze_strength(float strength)
 {
     strength = std::clamp(strength, 0.0f, 2.0f);

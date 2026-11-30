@@ -171,14 +171,15 @@ struct Anchor
 };
 
 // local_hour: for the daytime depth of convective cloud.
-inline Anchor from_metar(const haze::Metar &m, double lat_deg, double lon_deg, double elevation_m, double local_hour)
+inline Anchor from_metar(const haze::Metar &m, double lat_deg, double lon_deg, double elevation_m, double local_hour,
+                         bool fixed_1000ft = false)
 {
     Anchor a;
     a.station = m.icao;
     a.lat_deg = lat_deg;
     a.lon_deg = lon_deg;
     a.elevation_m = elevation_m;
-    if (m.valid)
+    if (m.valid && !fixed_1000ft)
     {
         float layer = 0.0f;  // the most covering CB / TCU layer's
         for (const haze::CloudLayer &cl : m.layers)
@@ -203,6 +204,21 @@ inline Anchor from_metar(const haze::Metar &m, double lat_deg, double lon_deg, d
         Layer l;
         l.value = static_cast<float>(cover_value(cl.cover));
         static const char *const kCover[] = { "", "", "", "FEW", "SCT", "BKN", "OVC" };
+        if (fixed_1000ft)
+        {
+            depth = 1000.0 * kFt;
+            l.kind = kSmoothDeck;
+            l.name = std::string(kCover[cl.cover]) + " flat (1000 ft)" + note;
+            l.base_m = static_cast<float>(elevation_m + base_agl);
+            l.top_m = static_cast<float>(elevation_m + base_agl + depth);
+            ceiling_ft = std::max(ceiling_ft, (base_agl + depth) / kFt);
+            if (cl.cover == 6)
+                ceiling_ft = std::min(ceiling_ft, (base_agl + depth) / kFt);
+            a.layers.push_back(l);
+            if (cl.cover == 6)
+                break;
+            continue;
+        }
         if (cl.type >= 0 && cl.type <= 2)  // CB, TCU, ACC: MSFS's domes; the ceiling isn't raised for their tops
         {
             depth = cl.type == 1 ? std::max(4000.0, 10000.0 - base_agl) : (cl.type == 0 ? 3500.0 : 800.0);

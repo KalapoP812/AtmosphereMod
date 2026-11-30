@@ -86,6 +86,7 @@ size_t cloud_anchor_table(std::array<uint8_t, kAnchorTableBytes> &out);
 // stations around instead of the nearest one's. Any thread.
 void set_haze_field(bool on);
 bool haze_field();
+void set_dynamic_clouds(bool on);
 
 // On a developer's install (start), for measuring: the sim's pause (SimConnect's Pause_EX1: the full pause, the
 // active pause, or the aircraft's simulation paused); false elsewhere. While it lasts, the METAR fades and crossfades (cloud_anchor_table) and the haze's smoothing (apply)

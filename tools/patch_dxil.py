@@ -7244,11 +7244,13 @@ def apply_metar_anchor(ir: Ir, text: str) -> str:
             f"  {q}ST = fmul fast float {sst}, {q}inv",
             f"  {q}st0 = fmul fast float {q}ST, {q}W",
             f"  {q}st1 = fmul fast float {q}st0, {f32(DECK_FLATTEN)}",
-            f"  {q}strat = select i1 %mod.ma.on, float {q}st1, float 0.000000e+00",
+            f"  {q}st2 = select i1 %mod.ma.dyn, float {q}W, float {q}st1",
+            f"  {q}strat = select i1 %mod.ma.on, float {q}st2, float 0.000000e+00",
             f"  {q}SM = fmul fast float {ssm}, {q}inv",
             f"  {q}sm0 = fmul fast float {q}SM, {q}W",
             f"  {q}sm1 = fmul fast float {q}sm0, {f32(DECK_SMOOTH)}",
-            f"  {q}smooth = select i1 %mod.ma.on, float {q}sm1, float 0.000000e+00",
+            f"  {q}sm2 = select i1 %mod.ma.dyn, float {q}W, float {q}sm1",
+            f"  {q}smooth = select i1 %mod.ma.on, float {q}sm2, float 0.000000e+00",
         ]
         edits.append((i0, lines))
     # MSFS's own stratiform layers (TYPE_DECKS), after the last value: per slice the flat top
@@ -7596,7 +7598,9 @@ def apply_deck_tops(ir: Ir, text: str, values: dict) -> str:
     climb = em.mad(lifted, d1 - d0, d0)
     slope = em.mad(own, em.sub(em.div(TOP_ERODE_REACH, climb), TOP_SLOPE_PER_KM), TOP_SLOPE_PER_KM)
     comp = em.mul(own, TOP_RISE_COMP / 2.0)
-    head = [f"  %mod.gt.b = and i32 %mod.ma.flags, {DEBUG_CLOUD_TOPS}", "  %mod.gt.on = icmp ne i32 %mod.gt.b, 0"] + em.lines
+    head = [f"  %mod.gt.b = and i32 %mod.ma.flags, {DEBUG_CLOUD_TOPS}",
+            "  %mod.gt.on0 = icmp ne i32 %mod.gt.b, 0",
+            "  %mod.gt.on = select i1 %mod.ma.dyn, i1 false, i1 %mod.gt.on0"] + em.lines
     x_prev, y_prev = stores[0][1][3], stores[0][1][4]
     deck_below = 0.0
     edits = []
