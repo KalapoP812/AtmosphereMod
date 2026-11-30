@@ -46,3 +46,6 @@ flightsim.to/
 server/presets/.wrangler/
 server/presets/.dev.vars
 server/presets/.admin-token
+/tools/cmake
+/tools/MSVC
+/tools/dxc

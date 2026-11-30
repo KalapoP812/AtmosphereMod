@@ -16,8 +16,8 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def find_dxc() -> Path:
-    kits = Path(r"C:\Program Files (x86)\Windows Kits\10\bin")
-    found = sorted(kits.glob("10.*/x64/dxc.exe"))
+    kits = Path(r"tools\dxc\bin")
+    found = sorted(kits.glob("x64/dxc.exe"))
     if not found:
         raise SystemExit("dxc.exe not found; pass --dxc")
     return found[-1]

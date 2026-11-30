@@ -483,6 +483,8 @@ bool full_wanted()
 // Varied cloud tops, C37 (tunables.ini only): 0 MSFS's, 1 gentle tops (DebugCapture bit 15), 2 also rising air at full
 // strength (C30's slot -1), the default; patch_dxil.py TOP_*. (experiment/cloud-detail: more states, C38, Ctrl+Shift+F7)
 std::atomic<int> g_cloud_tops{2};
+// Dynamic cloud placement (live weather only, C38 > 0): DebugCapture bit 10, patch_dxil.py DEBUG_DYNAMIC_CLOUDS
+std::atomic<bool> g_dynamic_live_clouds{false};
 std::atomic<bool> g_fog_tint{false};  // C35 > 0: DebugCapture bit 13 on graphics draws
 std::atomic<bool> g_forward_fog_off{false};  // C35 < 0: no fog on the forward pass (bits 10-12 left 0)
 // The hotkeys (hotkeys.h): <DataPath>/hotkeys.ini, changed from the EFB app's Hotkeys tab. Present thread.
@@ -835,11 +837,11 @@ fs::path hotkeys_path()
     return g_data_dir / "hotkeys.ini";
 }
 
-// The tunables the add-on reads: T0..T16 (T14..T16 its own), R0..R13, C0..C37 (C36, C37 its own).
+// The tunables the add-on reads: T0..T16 (T14..T16 its own), R0..R13, C0..C38 (C36..C38 its own).
 bool known_tunable(char prefix, unsigned index)
 {
     return (prefix == 'T' && index < kTunableCount + 3) || (prefix == 'R' && index < kTunableCount) ||
-           (prefix == 'C' && index < kCloudTunableCount + 2);
+           (prefix == 'C' && index < kCloudTunableCount + 3);
 }
 
 // tunables.ini: lines of "<prefix><index> = <value>", T for the atmosphere,
@@ -1271,6 +1273,7 @@ void reload(device *dev)
     g_cloud_tilt_view.store(load_tunable('T', 17, 0.0f) > 0.0f, std::memory_order_relaxed);
     g_cloud_plane_light.store(std::clamp(load_tunable('C', 36, 0.0f), 0.0f, 1.0f), std::memory_order_relaxed);
     g_cloud_tops.store(std::clamp(int(load_tunable('C', 37, 2.0f)), 0, 2), std::memory_order_relaxed);
+    g_dynamic_live_clouds.store(load_tunable('C', 38, 0.0f) > 0.0f, std::memory_order_relaxed);
     struct Job
     {
         uint64_t handle;
@@ -1678,6 +1681,8 @@ void push_mod_args(command_list *cmd_list, const TrackedPipeline &info, const st
         p.debug_capture |= 1u << 14;
     if (g_cloud_tops.load(std::memory_order_relaxed) > 0)
         p.debug_capture |= 1u << 15;  // gentle tops
+    if (g_dynamic_live_clouds.load(std::memory_order_relaxed))
+        p.debug_capture |= 1u << 10;  // dynamic cloud placement (live weather)
     // bit 5: MSFS's TLAS is bound (t0 space50): ch_deferred_shadows traces the
     // aircraft into the shadow window, for Raytraced Shadows
     const uint64_t tlas = g_tlas_va.load(std::memory_order_relaxed);
@@ -3895,7 +3900,7 @@ std::string settings_state(bool pending)
     }
     missing += "}";
     std::array<float, kTunableCount> ini, effective;
-    std::array<float, kCloudTunableCount + 1> cloud;  // (+ C36, the plane-cloud light, for its slider)
+    std::array<float, kCloudTunableCount + 3> cloud;  // (+ C36, C37, C38 for their sliders/switches)
     float ozone_setting;
     {
         const std::shared_lock lock(g_mutex);
@@ -3905,6 +3910,8 @@ std::string settings_state(bool pending)
         ozone_setting = g_ozone_setting;
     }
     cloud[kCloudTunableCount] = g_cloud_plane_light.load(std::memory_order_relaxed);
+    cloud[kCloudTunableCount + 1] = static_cast<float>(g_cloud_tops.load(std::memory_order_relaxed));
+    cloud[kCloudTunableCount + 2] = g_dynamic_live_clouds.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
     // (by index: T14, the ozone column, and T15, the haze field, which the app doesn't set but its performance
     // report lists when they differ from the defaults; T16, the haze strength)
     std::array<float, kTunableCount + 3> shown = {};
@@ -4128,6 +4135,8 @@ bool sync_settings(bool reload_key, void *window, bool now_changed = false)
                 g_cloud_tunables[c.index] = c.value;
             else if (c.prefix == 'C' && c.index == 36)  // (the plane-cloud light, Sun-facing cloud sides)
                 g_cloud_plane_light.store(std::clamp(c.value, 0.0f, 1.0f), std::memory_order_relaxed);
+            else if (c.prefix == 'C' && c.index == 38)  // (dynamic cloud placement, live weather)
+                g_dynamic_live_clouds.store(c.value > 0.0f, std::memory_order_relaxed);
             else
                 continue;
             unsaved.push_back(c);
@@ -4541,6 +4550,7 @@ extern "C" __declspec(dllexport) bool AddonInit(HMODULE addon_module, HMODULE re
     g_cloud_tilt_view.store(load_tunable('T', 17, 0.0f) > 0.0f, std::memory_order_relaxed);
     g_cloud_plane_light.store(std::clamp(load_tunable('C', 36, 0.0f), 0.0f, 1.0f), std::memory_order_relaxed);
     g_cloud_tops.store(std::clamp(int(load_tunable('C', 37, 2.0f)), 0, 2), std::memory_order_relaxed);
+    g_dynamic_live_clouds.store(load_tunable('C', 38, 0.0f) > 0.0f, std::memory_order_relaxed);
     g_effective_tunables = g_tunables;
     g_radar_tunables = load_tunables('R');
     g_cloud_tunables = load_tunables<kCloudTunableCount>('C');

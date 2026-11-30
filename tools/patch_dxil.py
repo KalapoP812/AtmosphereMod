@@ -6146,6 +6146,8 @@ LAYER_FLOOR_FRESH_FRAMES = 300
 LAYER_FLOOR_NONE_M = 1e30
 assert LAYER_FLOOR + 16 <= CLOUD_GEN_REGION + CG_END
 ANCHOR_RADIUS_DEFAULT_M = 20000.0
+ANCHOR_DYNAMIC_RADIUS_M = 50000.0
+DEBUG_DYNAMIC_CLOUDS = 1 << 10  # DebugCapture bit 10: dynamic cloud placement (live weather only, C38 > 0)
 # decks: the share of MSFS's dome taper removed (1 = a geometrically flat top) and
 # how far toward the smooth noise channel smooth decks go (1 = the smooth channel only)
 DECK_FLATTEN = 0.7
@@ -7141,7 +7143,10 @@ def apply_metar_anchor(ir: Ir, text: str) -> str:
         "  %mod.ma.hm = bitcast float %mod.ma.h0 to i32",
         f"  %mod.ma.ok0 = icmp eq i32 %mod.ma.hm, {ANCHOR_MAGIC}",
         "  %mod.ma.ok = and i1 %mod.ma.ok0, %mod.ma.fon",
-        "  %mod.ma.s = call float @dx.op.unary.f32(i32 7, float %mod.C20)",
+        f"  %mod.ma.dy0 = and i32 %mod.ma.flags, {DEBUG_DYNAMIC_CLOUDS}",
+        "  %mod.ma.dyn = icmp ne i32 %mod.ma.dy0, 0",
+        "  %mod.ma.str0 = call float @dx.op.unary.f32(i32 7, float %mod.C20)",
+        "  %mod.ma.s = select i1 %mod.ma.dyn, float 1.000000e+00, float %mod.ma.str0",
         "  %mod.ma.son = fcmp fast ogt float %mod.ma.s, 0.000000e+00",
         "  %mod.ma.on = and i1 %mod.ma.ok, %mod.ma.son",
         # the column's direction
@@ -7156,7 +7161,8 @@ def apply_metar_anchor(ir: Ir, text: str) -> str:
         "  %mod.ma.rk = fmul fast float %mod.C21, 1.000000e+03",
         f"  %mod.ma.rm = call float @dx.op.binary.f32(i32 35, float %mod.ma.rk, float {f32(ANCHOR_MIN_RADIUS_M)})",
         "  %mod.ma.rz = fcmp fast ole float %mod.C21, 0.000000e+00",
-        f"  %mod.ma.r = select i1 %mod.ma.rz, float {f32(ANCHOR_RADIUS_DEFAULT_M)}, float %mod.ma.rm",
+        f"  %mod.ma.rad0 = select i1 %mod.ma.rz, float {f32(ANCHOR_RADIUS_DEFAULT_M)}, float %mod.ma.rm",
+        f"  %mod.ma.r = select i1 %mod.ma.dyn, float {f32(ANCHOR_DYNAMIC_RADIUS_M)}, float %mod.ma.rad0",
     ]
     # per station: its weight g at this column, its inverse-distance weight b; for the capture's
     # column record the column's total weight 1 - prod(1 - g) and the nearest station in use
@@ -7205,7 +7211,10 @@ def apply_metar_anchor(ir: Ir, text: str) -> str:
     for k, value in values.items():
         i0 = ir.defs[value]
         q = f"%mod.ma.k{k}."
-        lines = (col if i0 == first else []) + [ir.lines[i0].replace(f"{value} = ", f"{q}c = ", 1)]
+        lines = (col if i0 == first else []) + [
+            ir.lines[i0].replace(f"{value} = ", f"{q}c0 = ", 1),
+            f"  {q}c = select i1 %mod.ma.dyn, float 0.000000e+00, float {q}c0",
+        ]
         p_acc, sw, sc, sst, ssm = "1.000000e+00", "0.000000e+00", "0.000000e+00", "0.000000e+00", "0.000000e+00"
         for i in range(n):
             r, st = f"{q}{i}", f"%mod.ma.s{i}"

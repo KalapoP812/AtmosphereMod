@@ -22,7 +22,7 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_CONTENT = Path(r"D:\XboxGames\Microsoft Flight Simulator 2024\Content")
+DEFAULT_CONTENT = Path(r"D:\SteamLibrary\steamapps\common\Limitless")
 
 
 def sim_running() -> bool:
