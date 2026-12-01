@@ -83,8 +83,8 @@ constexpr size_t kAnchorTableBytes = 16 + 16 * 8 * 33 + 32 * 8 + 16;
 size_t cloud_anchor_table(std::array<uint8_t, kAnchorTableBytes> &out);
 
 // NOAA GFS 21x21 bilinear cloud grid (noaa_gfs.h).
-constexpr size_t kOpenMeteoGridBytes = 64 + 21 * 21 * 31 * 4;
-bool open_meteo_grid_table(uint8_t *out);
+constexpr size_t kGfsGridBytes = 64 + 21 * 21 * 31 * 4;
+bool gfs_grid_table(uint8_t *out);
 
 // The haze field (tunables.ini T15, on unless 0): the haze from all the
 // stations around instead of the nearest one's. Any thread.

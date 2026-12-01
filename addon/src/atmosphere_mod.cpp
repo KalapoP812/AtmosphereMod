@@ -246,9 +246,9 @@ static_assert(kFogGrid + kFogGridX * kFogGridY * 16 <= kCloudGenRegion);
 // DebugCapture bit 7, and the cloud renderer reads them. Captures write it to
 // <id>_types.bin.
 constexpr uint32_t kCloudTypesRegion = 0x1000000;
-constexpr uint32_t kOpenMeteoGridRegion = 0xED0000;
-static_assert(kCloudGenRegion + kCloudGenBytes <= kOpenMeteoGridRegion);
-static_assert(kOpenMeteoGridRegion + weather::kOpenMeteoGridBytes <= kCloudTypesRegion);
+constexpr uint32_t kGfsGridRegion = 0xED0000;
+static_assert(kCloudGenRegion + kCloudGenBytes <= kGfsGridRegion);
+static_assert(kGfsGridRegion + weather::kGfsGridBytes <= kCloudTypesRegion);
 constexpr uint32_t kCloudTypesMagic = 0x45505954;  // 'TYPE'
 constexpr uint32_t kCloudTypesBytes = 16 + 4 * 128 * 128 * 32;
 // ... followed by the storm cells' anvils on the same grid (float2: level, cover), for the
@@ -538,7 +538,7 @@ resource g_debug_buffer = {};
 resource_view g_debug_view = {};
 resource g_readback = {};
 resource g_anchor_upload = {};  // kAnchorUploadSlots station tables, upload heap
-resource g_grid_upload = {};    // kAnchorUploadSlots Open-Meteo 17x17 grids, upload heap
+resource g_grid_upload = {};    // kAnchorUploadSlots NOAA GFS 21x21 grids, upload heap
 device *g_debug_device = nullptr;  // the debug resources belong to it (the game's device)
 // The cloud tunables' ring (upload heap, mapped while it exists) and the GPU address of the slot written last:
 // 0 until the first write, and then compute replacements stay unbound (their shaders would read an unset CBV).
@@ -2359,20 +2359,20 @@ void upload_anchor_table(effect_runtime *runtime, uint64_t frame)
     g_haze_rows.store(haze_word == anchor::kHazeMagic, std::memory_order_relaxed);
 }
 
-void upload_open_meteo_grid(effect_runtime *runtime, uint64_t frame)
+void upload_gfs_grid(effect_runtime *runtime, uint64_t frame)
 {
     if (g_grid_upload.handle == 0 || g_debug_buffer.handle == 0)
         return;
-    if (g_grid_uploaded.size() != weather::kOpenMeteoGridBytes)
-        g_grid_uploaded.assign(weather::kOpenMeteoGridBytes, 0);
-    std::vector<uint8_t> grid(weather::kOpenMeteoGridBytes);
-    weather::open_meteo_grid_table(grid.data());
+    if (g_grid_uploaded.size() != weather::kGfsGridBytes)
+        g_grid_uploaded.assign(weather::kGfsGridBytes, 0);
+    std::vector<uint8_t> grid(weather::kGfsGridBytes);
+    weather::gfs_grid_table(grid.data());
     if (g_grid_uploads != 0 && (grid == g_grid_uploaded || frame - g_grid_uploaded_at < kAnchorUploadFrames))
         return;
     device *dev = runtime->get_device();
-    const uint64_t offset = uint64_t(weather::kOpenMeteoGridBytes) * (g_grid_uploads % kAnchorUploadSlots);
+    const uint64_t offset = uint64_t(weather::kGfsGridBytes) * (g_grid_uploads % kAnchorUploadSlots);
     void *mapped = nullptr;
-    if (!dev->map_buffer_region(g_grid_upload, offset, weather::kOpenMeteoGridBytes, map_access::write_only, &mapped) ||
+    if (!dev->map_buffer_region(g_grid_upload, offset, weather::kGfsGridBytes, map_access::write_only, &mapped) ||
         mapped == nullptr)
         return;
     std::memcpy(mapped, grid.data(), grid.size());
@@ -2380,7 +2380,7 @@ void upload_open_meteo_grid(effect_runtime *runtime, uint64_t frame)
     command_queue *queue = runtime->get_command_queue();
     command_list *cmd = queue->get_immediate_command_list();
     cmd->barrier(g_debug_buffer, resource_usage::unordered_access, resource_usage::copy_dest);
-    cmd->copy_buffer_region(g_grid_upload, offset, g_debug_buffer, kOpenMeteoGridRegion, weather::kOpenMeteoGridBytes);
+    cmd->copy_buffer_region(g_grid_upload, offset, g_debug_buffer, kGfsGridRegion, weather::kGfsGridBytes);
     cmd->barrier(g_debug_buffer, resource_usage::copy_dest, resource_usage::unordered_access);
     queue->flush_immediate_command_list();
     g_grid_uploaded = std::move(grid);
@@ -2881,10 +2881,10 @@ void create_debug_resources(device *dev)
                                    nullptr, resource_usage::cpu_access, &g_anchor_upload))
         event(reshade::log::level::warning, "failed to create the station table's upload buffer; METAR anchoring off");
     if (failed == nullptr &&
-        !dev->create_resource(resource_desc(weather::kOpenMeteoGridBytes * kAnchorUploadSlots, memory_heap::upload,
+        !dev->create_resource(resource_desc(weather::kGfsGridBytes * kAnchorUploadSlots, memory_heap::upload,
                                             resource_usage::copy_source),
                               nullptr, resource_usage::cpu_access, &g_grid_upload))
-        event(reshade::log::level::warning, "failed to create the Open-Meteo grid upload buffer");
+        event(reshade::log::level::warning, "failed to create the NOAA GFS grid upload buffer");
     check_device(dev, "creating debug resources");
 
     if (failed == nullptr)
@@ -4569,7 +4569,7 @@ void on_present(effect_runtime *runtime)
     update_effective_tunables();
     write_cloud_settings();
     upload_anchor_table(runtime, frame);
-    upload_open_meteo_grid(runtime, frame);
+    upload_gfs_grid(runtime, frame);
     if (g_developer)
         advance_ab(frame, runtime->get_hwnd());
 }

@@ -372,17 +372,6 @@ public:
         return static_cast<size_t>(std::count_if(slots_.begin(), slots_.end(), [](const Station &s) { return s.used; }));
     }
 
-    // Dynamic cloud placement: use fixed 1000 ft flat layers instead of inferred depths/types.
-    void set_fixed_1000ft(bool on, double now)
-    {
-        if (fixed_1000ft_ == on)
-            return;
-        fixed_1000ft_ = on;
-        for (Station &s : slots_)
-            if (s.used)
-                rebuild(s, now, on ? "dynamic 1000 ft" : "standard layers");
-    }
-
 private:
     struct Station
     {
@@ -640,7 +629,7 @@ private:
     void rebuild(Station &s, double now, const char *why)
     {
         const double elevation = std::isfinite(s.elevation_m) ? s.elevation_m : s.ground_m;
-        const Anchor a = from_metar(s.metar, s.pos_lat(), s.pos_lon(), elevation, s.local_hour, fixed_1000ft_);
+        const Anchor a = from_metar(s.metar, s.pos_lat(), s.pos_lon(), elevation, s.local_hour);
         const Rows rows = a.rows();
         bool crossfade = false;
         if (rows != s.to)
@@ -681,6 +670,5 @@ private:
     double room_until_ = -1.0;                             // ... and until when a free slot only goes to one nearer
     bool instant_pending_ = true;
     double instant_until_ = -1.0;
-    bool fixed_1000ft_ = false;
 };
 } // namespace anchor

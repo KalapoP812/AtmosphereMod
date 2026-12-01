@@ -1045,15 +1045,15 @@ size_t cloud_anchor_table(std::array<uint8_t, kAnchorTableBytes> &out)
     return g_stations.in_use();
 }
 
-static_assert(kOpenMeteoGridBytes == noaa_gfs::kGridTableBytes);
+static_assert(kGfsGridBytes == noaa_gfs::kGridTableBytes);
 
-bool open_meteo_grid_table(uint8_t *out)
+bool gfs_grid_table(uint8_t *out)
 {
     const bool use_grid = g_dynamic_clouds.load(std::memory_order_relaxed);
     if (!use_grid)
     {
         noaa_gfs::set_active(false);
-        std::memset(out, 0, kOpenMeteoGridBytes);
+        std::memset(out, 0, kGfsGridBytes);
         return false;
     }
     double lat = g_live_lat.load(std::memory_order_relaxed);

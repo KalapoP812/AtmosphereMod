@@ -7208,7 +7208,7 @@ def apply_metar_anchor(ir: Ir, text: str) -> str:
         q_all, dmin = f"{p}q", f"{p}dm"
     col += [f"  %mod.ma.w = fsub fast float 1.000000e+00, {q_all}",
             f"  %mod.ma.dist = fadd fast float {dmin}, 0.000000e+00"]
-    # Open-Meteo / NOAA GFS 21x21 spherical bilinear grid (OM_GRID_REGION):
+    # NOAA GFS 21x21 spherical bilinear grid (OM_GRID_REGION):
     # uses exact spherical (lat, lon) from (ux, uy, uz) so existing clouds stay 100% locked to Earth coordinates.
     def om_load(name, offset):
         return [f"  {name}.ad = add i32 %mod.om.base, {offset}",
