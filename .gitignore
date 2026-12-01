@@ -49,3 +49,4 @@ server/presets/.admin-token
 /tools/cmake
 /tools/MSVC
 /tools/dxc
+/tools/ninja
