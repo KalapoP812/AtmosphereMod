@@ -82,8 +82,8 @@ std::string summary();
 constexpr size_t kAnchorTableBytes = 16 + 16 * 8 * 33 + 32 * 8 + 16;
 size_t cloud_anchor_table(std::array<uint8_t, kAnchorTableBytes> &out);
 
-// NOAA GFS 21x21 bilinear cloud + precipitation grid (noaa_gfs.h).
-constexpr size_t kGfsGridBytes = 64 + 21 * 21 * 32 * 4;
+// Weather forecast grid (up to 65x65x32 floats: 31 cloud slices + surface rain rate).
+constexpr size_t kGfsGridBytes = 64 + 65 * 65 * 32 * 4;
 bool gfs_grid_table(uint8_t *out);
 
 // The haze field (tunables.ini T15, on unless 0): the haze from all the
@@ -91,7 +91,8 @@ bool gfs_grid_table(uint8_t *out);
 void set_haze_field(bool on);
 bool haze_field();
 void set_dynamic_clouds(bool on);
-void set_live_weather_params(float scatter, float cell_blend, bool historical);
+void set_live_weather_params(float scatter, float cell_blend, bool historical, bool use_icon, bool use_icon_eu,
+                             float grid_smooth);
 
 // On a developer's install (start), for measuring: the sim's pause (SimConnect's Pause_EX1: the full pause, the
 // active pause, or the aircraft's simulation paused); false elsewhere. While it lasts, the METAR fades and crossfades (cloud_anchor_table) and the haze's smoothing (apply)

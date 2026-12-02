@@ -87,6 +87,69 @@ inline bool slice_in(const Layer &l, int k)
     return overlap / std::min(std::max<double>(l.top_m - l.base_m, 1.0), hi - lo) >= 0.5;
 }
 
+// Smooth the 2D grid of cloud slices (0..slices-1) with a 3x3 tent filter [1 2 1; 2 4 2; 1 2 1]/16
+// to soften sharp overcast-to-clear cell boundaries. amount in [0, 1] blends 0 -> 1 -> 2 passes.
+inline void smooth_grid_slices(uint8_t *table, int grid_n, int slices, int stride_floats, float amount)
+{
+    if (!(amount > 0.0f) || grid_n < 2)
+        return;
+    const float clamped = std::clamp(amount, 0.0f, 1.0f);
+    const int n_cells = grid_n * grid_n;
+    std::vector<float> buf_a(static_cast<size_t>(n_cells) * slices);
+    std::vector<float> buf_b(static_cast<size_t>(n_cells) * slices);
+    float *base = reinterpret_cast<float *>(table + 64);
+    for (int i = 0; i < n_cells; ++i)
+        for (int k = 0; k < slices; ++k)
+            buf_a[static_cast<size_t>(i) * slices + k] = base[static_cast<size_t>(i) * stride_floats + k];
+
+    auto blur_pass = [&](const std::vector<float> &src, std::vector<float> &dst) {
+        for (int gy = 0; gy < grid_n; ++gy)
+        {
+            const int y0 = std::max(0, gy - 1), y2 = std::min(grid_n - 1, gy + 1);
+            for (int gx = 0; gx < grid_n; ++gx)
+            {
+                const int x0 = std::max(0, gx - 1), x2 = std::min(grid_n - 1, gx + 1);
+                const size_t o = static_cast<size_t>(gy * grid_n + gx) * slices;
+                const size_t idx[9] = {
+                    static_cast<size_t>(y0 * grid_n + x0) * slices, static_cast<size_t>(y0 * grid_n + gx) * slices,
+                    static_cast<size_t>(y0 * grid_n + x2) * slices, static_cast<size_t>(gy * grid_n + x0) * slices,
+                    o,                                              static_cast<size_t>(gy * grid_n + x2) * slices,
+                    static_cast<size_t>(y2 * grid_n + x0) * slices, static_cast<size_t>(y2 * grid_n + gx) * slices,
+                    static_cast<size_t>(y2 * grid_n + x2) * slices,
+                };
+                for (int k = 0; k < slices; ++k)
+                {
+                    dst[o + k] = (src[idx[0] + k] + 2.0f * src[idx[1] + k] + src[idx[2] + k] +
+                                  2.0f * src[idx[3] + k] + 4.0f * src[idx[4] + k] + 2.0f * src[idx[5] + k] +
+                                  src[idx[6] + k] + 2.0f * src[idx[7] + k] + src[idx[8] + k]) *
+                                 (1.0f / 16.0f);
+                }
+            }
+        }
+    };
+
+    blur_pass(buf_a, buf_b);
+    if (clamped <= 0.5f)
+    {
+        const float w = clamped * 2.0f;
+        for (int i = 0; i < n_cells; ++i)
+            for (int k = 0; k < slices; ++k)
+                base[static_cast<size_t>(i) * stride_floats + k] =
+                    buf_a[static_cast<size_t>(i) * slices + k] +
+                    w * (buf_b[static_cast<size_t>(i) * slices + k] - buf_a[static_cast<size_t>(i) * slices + k]);
+    }
+    else
+    {
+        blur_pass(buf_b, buf_a);
+        const float w = (clamped - 0.5f) * 2.0f;
+        for (int i = 0; i < n_cells; ++i)
+            for (int k = 0; k < slices; ++k)
+                base[static_cast<size_t>(i) * stride_floats + k] =
+                    buf_b[static_cast<size_t>(i) * slices + k] +
+                    w * (buf_a[static_cast<size_t>(i) * slices + k] - buf_b[static_cast<size_t>(i) * slices + k]);
+    }
+}
+
 // The storm cells' evidence (patch_dxil.py apply_cb_towers): how clearly the
 // METAR shows a thunderstorm near the station, in the row the generator's
 // anchoring doesn't read (the last), as (evidence, 1, 0, 0) so it crossfades

@@ -21,8 +21,8 @@ void stop();
 // Activate/deactivate global NOAA GFS download.
 void set_active(bool active);
 
-// Update scatter (0..1) and cell_blend (0..1) passed to the shader header.
-void set_params(float scatter, float cell_blend);
+// Update scatter (0..1), cell_blend (0..1), and grid_smooth (0..1) passed to the shader header.
+void set_params(float scatter, float cell_blend, float grid_smooth);
 
 // Update sim UTC time (seconds since 1970) and whether 24h historical weather mode is active.
 void set_time(int64_t sim_utc_s, bool historical);

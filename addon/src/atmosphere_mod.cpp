@@ -491,6 +491,9 @@ std::atomic<bool> g_dynamic_live_clouds{false};
 std::atomic<float> g_live_scatter{0.5f};
 std::atomic<float> g_live_cell_blend{0.75f};
 std::atomic<bool> g_live_historical{false};
+std::atomic<bool> g_live_use_icon{false};
+std::atomic<bool> g_live_use_icon_eu{true};
+std::atomic<float> g_live_grid_smooth{0.0f};
 std::atomic<bool> g_fog_tint{false};  // C35 > 0: DebugCapture bit 13 on graphics draws
 std::atomic<bool> g_forward_fog_off{false};  // C35 < 0: no fog on the forward pass (bits 10-12 left 0)
 // The hotkeys (hotkeys.h): <DataPath>/hotkeys.ini, changed from the EFB app's Hotkeys tab. Present thread.
@@ -847,11 +850,11 @@ fs::path hotkeys_path()
     return g_data_dir / "hotkeys.ini";
 }
 
-// The tunables the add-on reads: T0..T16 (T14..T16 its own), R0..R13, C0..C41 (C36..C41 its own).
+// The tunables the add-on reads: T0..T16 (T14..T16 its own), R0..R13, C0..C44 (C36..C44 its own).
 bool known_tunable(char prefix, unsigned index)
 {
     return (prefix == 'T' && index < kTunableCount + 3) || (prefix == 'R' && index < kTunableCount) ||
-           (prefix == 'C' && index < kCloudTunableCount + 6);
+           (prefix == 'C' && index < kCloudTunableCount + 9);
 }
 
 // tunables.ini: lines of "<prefix><index> = <value>", T for the atmosphere,
@@ -1287,9 +1290,15 @@ void reload(device *dev)
     g_live_scatter.store(std::clamp(load_tunable('C', 39, 0.5f), 0.0f, 1.0f), std::memory_order_relaxed);
     g_live_cell_blend.store(std::clamp(load_tunable('C', 40, 0.75f), 0.0f, 1.0f), std::memory_order_relaxed);
     g_live_historical.store(load_tunable('C', 41, 0.0f) > 0.0f, std::memory_order_relaxed);
+    g_live_use_icon.store(load_tunable('C', 42, 0.0f) >= 0.5f, std::memory_order_relaxed);
+    g_live_use_icon_eu.store(load_tunable('C', 43, 1.0f) > 0.0f, std::memory_order_relaxed);
+    g_live_grid_smooth.store(std::clamp(load_tunable('C', 44, 0.0f), 0.0f, 1.0f), std::memory_order_relaxed);
     weather::set_live_weather_params(g_live_scatter.load(std::memory_order_relaxed),
                                      g_live_cell_blend.load(std::memory_order_relaxed),
-                                     g_live_historical.load(std::memory_order_relaxed));
+                                     g_live_historical.load(std::memory_order_relaxed),
+                                     g_live_use_icon.load(std::memory_order_relaxed),
+                                     g_live_use_icon_eu.load(std::memory_order_relaxed),
+                                     g_live_grid_smooth.load(std::memory_order_relaxed));
     weather::set_dynamic_clouds(g_dynamic_live_clouds.load(std::memory_order_relaxed));
     struct Job
     {
@@ -3953,7 +3962,7 @@ std::string settings_state(bool pending)
     }
     missing += "}";
     std::array<float, kTunableCount> ini, effective;
-    std::array<float, kCloudTunableCount + 6> cloud;  // (+ C36..C41 for their sliders/switches)
+    std::array<float, kCloudTunableCount + 9> cloud;  // (+ C36..C44 for their sliders/switches)
     float ozone_setting;
     {
         const std::shared_lock lock(g_mutex);
@@ -3968,6 +3977,9 @@ std::string settings_state(bool pending)
     cloud[kCloudTunableCount + 3] = g_live_scatter.load(std::memory_order_relaxed);
     cloud[kCloudTunableCount + 4] = g_live_cell_blend.load(std::memory_order_relaxed);
     cloud[kCloudTunableCount + 5] = g_live_historical.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
+    cloud[kCloudTunableCount + 6] = g_live_use_icon.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
+    cloud[kCloudTunableCount + 7] = g_live_use_icon_eu.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
+    cloud[kCloudTunableCount + 8] = g_live_grid_smooth.load(std::memory_order_relaxed);
     // (by index: T14, the ozone column, and T15, the haze field, which the app doesn't set but its performance
     // report lists when they differ from the defaults; T16, the haze strength)
     std::array<float, kTunableCount + 3> shown = {};
@@ -4197,17 +4209,26 @@ bool sync_settings(bool reload_key, void *window, bool now_changed = false)
                 g_dynamic_live_clouds.store(on, std::memory_order_relaxed);
                 weather::set_dynamic_clouds(on);
             }
-            else if (c.prefix == 'C' && (c.index >= 39 && c.index <= 41))
+            else if (c.prefix == 'C' && (c.index >= 39 && c.index <= 44))
             {
                 if (c.index == 39)
                     g_live_scatter.store(std::clamp(c.value, 0.0f, 1.0f), std::memory_order_relaxed);
                 else if (c.index == 40)
                     g_live_cell_blend.store(std::clamp(c.value, 0.0f, 1.0f), std::memory_order_relaxed);
-                else
+                else if (c.index == 41)
                     g_live_historical.store(c.value > 0.0f, std::memory_order_relaxed);
+                else if (c.index == 42)
+                    g_live_use_icon.store(c.value >= 0.5f, std::memory_order_relaxed);
+                else if (c.index == 43)
+                    g_live_use_icon_eu.store(c.value > 0.0f, std::memory_order_relaxed);
+                else
+                    g_live_grid_smooth.store(std::clamp(c.value, 0.0f, 1.0f), std::memory_order_relaxed);
                 weather::set_live_weather_params(g_live_scatter.load(std::memory_order_relaxed),
                                                  g_live_cell_blend.load(std::memory_order_relaxed),
-                                                 g_live_historical.load(std::memory_order_relaxed));
+                                                 g_live_historical.load(std::memory_order_relaxed),
+                                                 g_live_use_icon.load(std::memory_order_relaxed),
+                                                 g_live_use_icon_eu.load(std::memory_order_relaxed),
+                                                 g_live_grid_smooth.load(std::memory_order_relaxed));
             }
             else
                 continue;
@@ -4627,9 +4648,15 @@ extern "C" __declspec(dllexport) bool AddonInit(HMODULE addon_module, HMODULE re
     g_live_scatter.store(std::clamp(load_tunable('C', 39, 0.5f), 0.0f, 1.0f), std::memory_order_relaxed);
     g_live_cell_blend.store(std::clamp(load_tunable('C', 40, 0.75f), 0.0f, 1.0f), std::memory_order_relaxed);
     g_live_historical.store(load_tunable('C', 41, 0.0f) > 0.0f, std::memory_order_relaxed);
+    g_live_use_icon.store(load_tunable('C', 42, 0.0f) >= 0.5f, std::memory_order_relaxed);
+    g_live_use_icon_eu.store(load_tunable('C', 43, 1.0f) > 0.0f, std::memory_order_relaxed);
+    g_live_grid_smooth.store(std::clamp(load_tunable('C', 44, 0.0f), 0.0f, 1.0f), std::memory_order_relaxed);
     weather::set_live_weather_params(g_live_scatter.load(std::memory_order_relaxed),
                                      g_live_cell_blend.load(std::memory_order_relaxed),
-                                     g_live_historical.load(std::memory_order_relaxed));
+                                     g_live_historical.load(std::memory_order_relaxed),
+                                     g_live_use_icon.load(std::memory_order_relaxed),
+                                     g_live_use_icon_eu.load(std::memory_order_relaxed),
+                                     g_live_grid_smooth.load(std::memory_order_relaxed));
     weather::set_dynamic_clouds(g_dynamic_live_clouds.load(std::memory_order_relaxed));
     g_effective_tunables = g_tunables;
     g_radar_tunables = load_tunables('R');

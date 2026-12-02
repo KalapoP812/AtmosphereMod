@@ -1,4 +1,5 @@
 #include "weather_feed.h"
+#include "dwd_icon.h"
 #include "noaa_gfs.h"
 
 #include "cloud_stations.h"
@@ -161,6 +162,8 @@ DWORD g_station_request_next = 0;
 std::atomic<bool> g_jumped{false};  // ask for METARs now
 std::atomic<bool> g_dynamic_clouds{false};
 std::atomic<bool> g_historical{false};
+std::atomic<bool> g_use_icon{false};
+std::atomic<bool> g_use_icon_eu{true};
 std::atomic<double> g_live_lat{NAN};
 std::atomic<double> g_live_lon{NAN};
 double g_logged_freezing_m = NAN;
@@ -978,6 +981,7 @@ void start(const std::filesystem::path &log_dir, bool developer)
     g_log = _wfsopen((log_dir / "weather.log").c_str(), L"a", _SH_DENYNO);  // readable while running
     log("weather feed starting");
     noaa_gfs::start([](const std::string &msg) { log("%s", msg.c_str()); });
+    dwd_icon::start([](const std::string &msg) { log("%s", msg.c_str()); });
     g_stop = false;
     g_finished = false;
     g_thread = std::thread(run);
@@ -986,6 +990,7 @@ void start(const std::filesystem::path &log_dir, bool developer)
 void stop()
 {
     noaa_gfs::stop();
+    dwd_icon::stop();
     if (!g_thread.joinable())
         return;
     g_stop = true;
@@ -1045,7 +1050,8 @@ size_t cloud_anchor_table(std::array<uint8_t, kAnchorTableBytes> &out)
     return g_stations.in_use();
 }
 
-static_assert(kGfsGridBytes == noaa_gfs::kGridTableBytes);
+static_assert(kGfsGridBytes == dwd_icon::kMaxGridTableBytes);
+static_assert(noaa_gfs::kGridTableBytes <= kGfsGridBytes);
 
 bool gfs_grid_table(uint8_t *out)
 {
@@ -1053,6 +1059,7 @@ bool gfs_grid_table(uint8_t *out)
     if (!use_grid)
     {
         noaa_gfs::set_active(false);
+        dwd_icon::set_active(false, g_use_icon_eu.load(std::memory_order_relaxed), NAN, NAN);
         std::memset(out, 0, kGfsGridBytes);
         return false;
     }
@@ -1069,8 +1076,18 @@ bool gfs_grid_table(uint8_t *out)
         if (g_clock_min >= 0)
             sim_utc_s = g_clock_min * 60LL;
     }
-    noaa_gfs::set_time(sim_utc_s, g_historical.load(std::memory_order_relaxed));
+    const bool hist = g_historical.load(std::memory_order_relaxed);
+    if (g_use_icon.load(std::memory_order_relaxed))
+    {
+        noaa_gfs::set_active(false);
+        dwd_icon::set_time(sim_utc_s, hist);
+        dwd_icon::set_active(true, g_use_icon_eu.load(std::memory_order_relaxed), lat, lon);
+        return dwd_icon::fill_grid_table(lat, lon, out);
+    }
+    dwd_icon::set_active(false, g_use_icon_eu.load(std::memory_order_relaxed), NAN, NAN);
+    noaa_gfs::set_time(sim_utc_s, hist);
     noaa_gfs::set_active(true);
+    std::memset(out, 0, kGfsGridBytes);
     return noaa_gfs::fill_grid_table(lat, lon, out);
 }
 
@@ -1084,22 +1101,41 @@ void set_haze_field(bool on)
 void set_dynamic_clouds(bool on)
 {
     g_dynamic_clouds.store(on, std::memory_order_relaxed);
-    noaa_gfs::set_active(on);
+    const bool use_icon = g_use_icon.load(std::memory_order_relaxed);
+    const bool use_eu = g_use_icon_eu.load(std::memory_order_relaxed);
+    double lat = g_live_lat.load(std::memory_order_relaxed);
+    double lon = g_live_lon.load(std::memory_order_relaxed);
+    noaa_gfs::set_active(on && !use_icon);
+    dwd_icon::set_active(on && use_icon, use_eu, lat, lon);
 }
 
-void set_live_weather_params(float scatter, float cell_blend, bool historical)
+void set_live_weather_params(float scatter, float cell_blend, bool historical, bool use_icon, bool use_icon_eu,
+                             float grid_smooth)
 {
     g_historical.store(historical, std::memory_order_relaxed);
+    g_use_icon.store(use_icon, std::memory_order_relaxed);
+    g_use_icon_eu.store(use_icon_eu, std::memory_order_relaxed);
     const bool use_grid = g_dynamic_clouds.load(std::memory_order_relaxed);
     int64_t sim_utc_s = -1;
+    double lat = g_live_lat.load(std::memory_order_relaxed);
+    double lon = g_live_lon.load(std::memory_order_relaxed);
     {
         const std::lock_guard lock(g_mutex);
         if (g_clock_min >= 0)
             sim_utc_s = g_clock_min * 60LL;
+        if ((!std::isfinite(lat) || !std::isfinite(lon)) && g_have_ground)
+        {
+            lat = g_last_lat;
+            lon = g_last_lon;
+        }
     }
-    noaa_gfs::set_params(scatter, cell_blend);
+    noaa_gfs::set_params(scatter, cell_blend, grid_smooth);
     noaa_gfs::set_time(sim_utc_s, historical);
-    noaa_gfs::set_active(use_grid);
+    noaa_gfs::set_active(use_grid && !use_icon);
+
+    dwd_icon::set_params(scatter, cell_blend, grid_smooth);
+    dwd_icon::set_time(sim_utc_s, historical);
+    dwd_icon::set_active(use_grid && use_icon, use_icon_eu, lat, lon);
 }
 
 void set_haze_strength(float strength)

@@ -61,6 +61,7 @@ int g_failed_fcst_hr = -1;
 ULONGLONG g_failed_tick = 0;
 float g_scatter = 0.5f;
 float g_cell_blend = 0.75f;
+float g_grid_smooth = 0.0f;
 LogFn g_log;
 GlobalData g_prev;
 GlobalData g_next;
@@ -863,11 +864,12 @@ void set_active(bool active)
         g_cv.notify_one();
 }
 
-void set_params(float scatter, float cell_blend)
+void set_params(float scatter, float cell_blend, float grid_smooth)
 {
     const std::lock_guard lock(g_mutex);
     g_scatter = std::clamp(scatter, 0.0f, 1.0f);
     g_cell_blend = std::clamp(cell_blend, 0.0f, 1.0f);
+    g_grid_smooth = std::clamp(grid_smooth, 0.0f, 1.0f);
 }
 
 void set_time(int64_t sim_utc_s, bool historical)
@@ -911,8 +913,8 @@ bool fill_grid_table(double lat_deg, double lon_deg, uint8_t *out)
                                  static_cast<uint32_t>(kGridSlices), 0 };
     const float params0[4] = { static_cast<float>(clon), static_cast<float>(clat), static_cast<float>(kHalfGrid),
                                static_cast<float>(1.0 / kStepDeg) };
-    const float params1[4] = { g_scatter, g_cell_blend, static_cast<float>(kLonN), 0.0f };
-    const float params2[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+    const float params1[4] = { g_scatter, g_cell_blend, static_cast<float>(kLonN), 1.0f };
+    const float params2[4] = { g_grid_smooth, 0.0f, 0.0f, 0.0f };
 
     std::memcpy(out + 0, header, sizeof(header));
     std::memcpy(out + 16, params0, sizeof(params0));
@@ -999,6 +1001,7 @@ bool fill_grid_table(double lat_deg, double lon_deg, uint8_t *out)
             dst[kGridSlices] = prate;
         }
     }
+    anchor::smooth_grid_slices(out, kGridN, kGridSlices, kGridCellFloats, g_grid_smooth);
     return true;
 }
 } // namespace noaa_gfs

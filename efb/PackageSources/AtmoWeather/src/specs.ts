@@ -384,8 +384,25 @@ export const TABS: TabSpec[] = [
         kind: "switch", key: "C38", label: "Dynamic cloud placement", experimental: true, requiresLiveWeather: true,
         tip: "MSFS 2024's live weather draws its own global cloud field, which often disagrees with local "
           + "conditions.\nRemoves all of MSFS 2024's live-weather clouds and places clouds dynamically from "
-          + "NOAA GFS 0.25° global forecasts.\nThis is an experimental feature and requires MSFS 2024 Live "
+          + "NOAA GFS or DWD ICON forecasts.\nThis is an experimental feature and requires MSFS 2024 Live "
           + "Weather to be active.",
+      },
+      {
+        kind: "slider", key: "C42", label: "Weather model", experimental: true, needs: "C38",
+        requiresLiveWeather: true, min: 0, max: 1, step: 1,
+        toDisplay: (raw) => (raw >= 0.5 ? 1 : 0),
+        toRaw: (d) => (d >= 0.5 ? 1 : 0),
+        format: (d) => (d >= 0.5 ? "DWD ICON" : "NOAA GFS"),
+        tip: "Different global weather models have different grid resolutions and precipitation characteristics.\n"
+          + "Choose between NOAA GFS (0.25° global) and DWD ICON (~13 km global, or 0.0625° in Europe).\n"
+          + "DWD ICON downloads larger GRIB2 model-level grids.",
+      },
+      {
+        kind: "switch", key: "C43", label: "ICON-EU in Europe", experimental: true, needs: "C42",
+        requiresLiveWeather: true,
+        tip: "DWD provides a high-resolution regional ICON-EU nest over Europe at 0.0625° (~7 km).\n"
+          + "When flying over Europe (29.5°–70.5° N, 23.5° W–62.5° E) with DWD ICON selected, automatically uses "
+          + "ICON-EU; uses Global ICON elsewhere.",
       },
       percent("C39", "Cloud scatter",
               "Real partial cloud cover can either form solid regional overcast clusters or scatter evenly across the sky.\n"
@@ -395,6 +412,11 @@ export const TABS: TabSpec[] = [
       percent("C40", "Cell blending",
               "Grid cells can show rectangular edges if transitions are too sharp.\n"
               + "Smooths and organically warps boundaries between adjacent weather cells so grid seams disappear.",
+              1, { needs: "C38", requiresLiveWeather: true }),
+      percent("C44", "Grid smoothing",
+              "Sharp overcast-to-clear jumps between adjacent grid cells can still look blocky.\n"
+              + "Smooths neighboring grid cells and shifts toward pure linear interpolation (at 100 %, blocky "
+              + "cloud edges become smooth straight gradients).",
               1, { needs: "C38", requiresLiveWeather: true }),
       {
         kind: "switch", key: "C41", label: "24h Historical weather", experimental: true, needs: "C38", requiresLiveWeather: true,
